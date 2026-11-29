@@ -1,14 +1,13 @@
 # Project: daydream
 
-A Windows-only Rust binary crate for inspecting another process's memory. It opens
-a target process (pid from argv[1], defaulting to the current process), validates
-granted access, and provides utilities for memory reads, PE/PDB parsing, and
-import/IAT cross-reference discovery plus PEB/TEB inspection.
+A Windows x64 Rust binary for raw-file PE triage and read-only inspection of a
+running process. It collects PE/PDB metadata, imports and IAT references, raw-file
+strings and signatures, and process PEB and TEB data.
 
-- **Target:** Windows only, x86_64. Win32 access via `windows-sys` (see Platform below).
-- **Entry point:** `src/main.rs` — declares the full `core` module tree and runs the
-  open-process / query-access flow.
-- **Build:** `cargo build`  •  **Run:** `cargo run -- <pid>`  •  **Test:** `cargo test`.
+- **Platform** Windows x64 with Win32 access through `windows-sys`.
+- **Entry point** `src/main.rs` dispatches target modes. `src/core/mod.rs` declares the top-level modules.
+- **Build and test** `cargo build` and `cargo test`.
+- **Run** `cargo run` for the current process, `cargo run -- -p <pid>` for a target process, or `cargo run -- -f <path>` for a raw executable.
 
 ## Purpose & intended use
 
@@ -74,41 +73,41 @@ information is not found in these.
 
 - **When to add to Trusted References (per task)** - If all primary resources are exhausted, and external searches are needed and an external resource provide suificent technicals to help complete the task, prompt the user if they would like to add that reference to thee List in this .md.
 
-## Module map (`src/core/`)
+## Module map
 
-- `file_ops/` — operations on raw PE files on disk (never attaches to another process):
-  - `utils/validate.rs` (validates an x64 PE, owns `ValidatedPeFile`), `utils/sections.rs`
-    (section content / memory traits), and `utils/strings.rs` (ASCII/UTF-8/UTF-16LE
-    string extraction).
-  - `procedures/imports/` separates raw import collection, PE import parsing, direct
-    IAT xref scanning, and the public data types used by file triage. Its local
-    `README.md` documents the complete parsing, xref, failure, and output workflow.
-  - `procedures/pdb/` separates raw debug-directory collection, typed payload parsing,
-    CodeView/NB10 parsing, and the public data types used by file triage. Its local
-    `README.md` documents payload layouts, limits, failure states, and output integration.
-- `internal/` — logic local to this process only (never touches other processes):
-  - `imports/imports.rs`, `utils/handles.rs` (`CleanHandle` RAII handle wrapper).
-- `process_ops/` — operations acting on a target process:
-  - `process_processing.rs` orchestrates validation and retained process collectors.
-  - `outputs/` writes image/section, PDB, import/IAT-xref, PEB, and TEB JSON.
-  - `procedures/foundation/validate_pe/` separates mapped-image parsing, remote validation,
-    snapshotting, and address/section helpers. Its local `readme.md` documents the pipeline,
-    and its local `AGENTS.md` requires that documentation to change with the code and favors
-    fast, direct implementations over unnecessary abstraction. `procedures/imports/` separates
-    import collection, PE import parsing, and IAT xref scanning. Its local `readme.md`
-    documents that pipeline, and its local `AGENTS.md` requires matching documentation
-    updates plus fast, single-pass implementations. `procedures/debuginfo/pdb.rs` collects
-    main-module CodeView/PDB metadata from validated process snapshots, while
-    `procedures/debuginfo/dbi.rs` collects owned source-path occurrences from the DBI
-    Sources substream of an explicitly supplied local PDB. `utils/mem.rs`,
-    `utils/process.rs`, and `utils/teb.rs` provide the other retained process analysis helpers.
-- `global_utils/` — general helpers usable anywhere: `fileutils` (file entropy, SHA-256 hashing).
-- `data/` — static tables: `patterns64/patterns64` for raw-file signature scanning.
+| Area | Start here |
+| --- | --- |
+| Raw-file collection, PE helpers, imports, PDB, signatures, strings, and JSON | [Raw-file triage](src/core/file_ops/README.md) |
+| Process identity, mapped PE and memory, imports, debug records, TEBs, and JSON | [Process triage](src/core/process_ops/README.md) |
+| Mapped PE header parsing, structural validation, and snapshots | [Process PE validation](src/core/process_ops/validate_pe/README.md) · [Parser usage](src/core/process_ops/validate_pe/parsing/readme.md) · [Live image validation](src/core/process_ops/validate_pe/process/data.rs) · [Snapshot collection](src/core/process_ops/validate_pe/collection.rs) |
+| Windows native bindings, handle ownership, and error handling | [Internal primitives](src/core/internal/README.md) |
+| Slice reads, CodeView GUIDs, digests, and JSON file helpers | [Shared helpers](src/core/shared/README.md) |
+
+Read the relevant component README before editing. The process
+[PE validation](src/core/process_ops/validate_pe/AGENTS.md) and
+[import collection](src/core/process_ops/imports/AGENTS.md) directories have
+additional local instructions.
+
+## Collector and output flow
+
+- Keep each collector with the helpers that interpret its input. Put only
+  target-independent routines in `core/shared`.
+- In `core/process_ops`, keep entry points in `mod.rs`, assemble results in
+  `data.rs`, and put module-specific helpers and constants in their own files.
+  Use `helpers/` or `constants/` when a component has distinct groups to split.
+- Reuse `ValidatedPeFile` for raw bytes and one `ValidatedPeSnapshot` for
+  mapped-image consumers. Share checked readers and location helpers already
+  maintained by the appropriate component.
+- Add aggregate results to the pipeline's `data.rs`. Preserve owned data,
+  deliberate borrows, and typed partial outcomes. The `outputs/` module
+  consumes the collected record and owns JSON formatting and persistence.
+- Update the component README when its inputs, result fields, limits, or
+  failure behavior change. Use the root README as the project index.
 
 ## Coding style
 
 - Use Allman-style brackets (opening brace on its own line) for methods, structs, enums, `if`, and `for` loops.
-- Keep comments light. Follow standard Rust commenting: a brief description of intent along with its parameter info + return type info, plus explicit safety-concern notations (e.g. `// SAFETY:` on `unsafe` blocks). Comments should only be for global vars, structs, methods, impl, etc... there should be no comment inside of a method.
+- Keep comments light. Follow standard Rust commenting: a brief description of intent along with its parameter info + return type info, plus `// SAFETY NOTE - {reason}` comments on `unsafe` blocks. Keep other comments at the item level.
 - When making methods, private style methods should always be placed under public methods.
 - There should be 2 indents / free lines between each method, this also includes the method comment, this way to make it more spacey.
 - Avoid using multiple wrapper methods for small operations as this just lengthens the trail needed to follow to understand things.

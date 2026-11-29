@@ -1,0 +1,151 @@
+{
+  "count": 6,
+  "schema_version": 4,
+  "sections": [
+    {
+      "address": 140702517104640,
+      "address_hex": "0x7FF7DB8D1000",
+      "characteristics": 1610612768,
+      "characteristics_hex": "0x60000020",
+      "content": {
+        "code": true,
+        "executable": true,
+        "readable": true,
+        "writable": false
+      },
+      "index": 0,
+      "mapped_size": 6757504,
+      "mapped_size_hex": "0x671C80",
+      "name": ".text",
+      "raw_file_offset": 1024,
+      "raw_file_offset_hex": "0x400",
+      "raw_size": 6757888,
+      "raw_size_hex": "0x671E00",
+      "rva": 4096,
+      "rva_hex": "0x1000",
+      "virtual_size": 6757504,
+      "virtual_size_hex": "0x671C80"
+    },
+    {
+      "address": 140702523863040,
+      "address_hex": "0x7FF7DBF43000",
+      "characteristics": 1073741888,
+      "characteristics_hex": "0x40000040",
+      "content": {
+        "code": false,
+        "executable": false,
+        "readable": true,
+        "writable": false
+      },
+      "index": 1,
+      "mapped_size": 2829122,
+      "mapped_size_hex": "0x2B2B42",
+      "name": ".rdata",
+      "raw_file_offset": 6758912,
+      "raw_file_offset_hex": "0x672200",
+      "raw_size": 2829312,
+      "raw_size_hex": "0x2B2C00",
+      "rva": 6762496,
+      "rva_hex": "0x673000",
+      "virtual_size": 2829122,
+      "virtual_size_hex": "0x2B2B42"
+    },
+    {
+      "address": 140702526693376,
+      "address_hex": "0x7FF7DC1F6000",
+      "characteristics": 3221225536,
+      "characteristics_hex": "0xC0000040",
+      "content": {
+        "code": false,
+        "executable": false,
+        "readable": true,
+        "writable": true
+      },
+      "index": 2,
+      "mapped_size": 14168,
+      "mapped_size_hex": "0x3758",
+      "name": ".data",
+      "raw_file_offset": 9588224,
+      "raw_file_offset_hex": "0x924E00",
+      "raw_size": 3584,
+      "raw_size_hex": "0xE00",
+      "rva": 9592832,
+      "rva_hex": "0x926000",
+      "virtual_size": 14168,
+      "virtual_size_hex": "0x3758"
+    },
+    {
+      "address": 140702526709760,
+      "address_hex": "0x7FF7DC1FA000",
+      "characteristics": 1073741888,
+      "characteristics_hex": "0x40000040",
+      "content": {
+        "code": false,
+        "executable": false,
+        "readable": true,
+        "writable": false
+      },
+      "index": 3,
+      "mapped_size": 378984,
+      "mapped_size_hex": "0x5C868",
+      "name": ".pdata",
+      "raw_file_offset": 9591808,
+      "raw_file_offset_hex": "0x925C00",
+      "raw_size": 379392,
+      "raw_size_hex": "0x5CA00",
+      "rva": 9609216,
+      "rva_hex": "0x92A000",
+      "virtual_size": 378984,
+      "virtual_size_hex": "0x5C868"
+    },
+    {
+      "address": 140702527090688,
+      "address_hex": "0x7FF7DC257000",
+      "characteristics": 1073741888,
+      "characteristics_hex": "0x40000040",
+      "content": {
+        "code": false,
+        "executable": false,
+        "readable": true,
+        "writable": false
+      },
+      "index": 4,
+      "mapped_size": 32544,
+      "mapped_size_hex": "0x7F20",
+      "name": ".rsrc",
+      "raw_file_offset": 9971200,
+      "raw_file_offset_hex": "0x982600",
+      "raw_size": 32768,
+      "raw_size_hex": "0x8000",
+      "rva": 9990144,
+      "rva_hex": "0x987000",
+      "virtual_size": 32544,
+      "virtual_size_hex": "0x7F20"
+    },
+    {
+      "address": 140702527123456,
+      "address_hex": "0x7FF7DC25F000",
+      "characteristics": 1107296320,
+      "characteristics_hex": "0x42000040",
+      "content": {
+        "code": false,
+        "executable": false,
+        "readable": true,
+        "writable": false
+      },
+      "index": 5,
+      "mapped_size": 18524,
+      "mapped_size_hex": "0x485C",
+      "name": ".reloc",
+      "raw_file_offset": 10003968,
+      "raw_file_offset_hex": "0x98A600",
+      "raw_size": 18944,
+      "raw_size_hex": "0x4A00",
+      "rva": 10022912,
+      "rva_hex": "0x98F000",
+      "virtual_size": 18524,
+      "virtual_size_hex": "0x485C"
+    }
+  ],
+  "status": "collected"
+}

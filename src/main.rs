@@ -1,96 +1,9 @@
 use std::process::ExitCode;
 use std::path::Path;
 
-mod core
-{
-    pub(crate) mod file_ops
-    {
-        pub(crate) mod file_processing;
+mod core;
 
-        pub(crate) mod outputs
-        {
-            pub(crate) mod configs;
-            pub(crate) mod file_triage_saves;
-        }
-
-        pub(crate) mod procedures
-        {
-            pub(crate) mod imports;
-            pub(crate) mod pdb;
-        }
-
-        pub(crate) mod utils
-        {
-            pub(crate) mod scanning;
-            pub(crate) mod sections;
-            pub(crate) mod strings;
-            pub(crate) mod supports;
-            pub(crate) mod validate;
-        }
-    }
-
-    pub(crate) mod internal
-    {
-        pub(crate) mod imports
-        {
-            pub(crate) mod imports;
-        }
-
-        pub(crate) mod handles
-        {
-            pub(crate) mod handles;
-        }
-    }
-
-    pub(crate) mod process_ops
-    {
-        pub(crate) mod outputs
-        {
-            pub(crate) mod config;
-            pub(crate) mod process_triage_saves;
-        }
-
-        pub(crate) mod process_processing;
-
-        pub(crate) mod procedures
-        {
-            pub(crate) mod debuginfo
-            {
-                #[allow(dead_code)]
-                pub(crate) mod dbi;
-                pub(crate) mod pdb;
-            }
-
-            pub(crate) mod foundation
-            {
-                pub(crate) mod validate_pe;
-            }
-            pub(crate) mod imports;
-        }
-
-        pub(crate) mod utils
-        {
-            pub(crate) mod mem;
-            pub(crate) mod process;
-            pub(crate) mod teb;
-        }
-    }
-
-    pub(crate) mod global_utils
-    {
-        pub(crate) mod fileutils;
-    }
-
-    pub(crate) mod data
-    {
-        pub(crate) mod patterns64
-        {
-            pub(crate) mod patterns64;
-        }
-
-    }
-}
-
+use crate::core::internal::error_handles::report_error;
 use crate::core::file_ops::file_processing::process_file;
 use crate::core::process_ops::process_processing::process_target;
 
@@ -115,7 +28,7 @@ fn main() -> ExitCode
                 Ok(_) => ExitCode::SUCCESS,
                 Err(error) =>
                 {
-                    eprintln!("failed to process current process {}: {}", process_id, error);
+                    report_error(format_args!("failed to process current process {}: {}", process_id, error));
                     ExitCode::FAILURE
                 }
             };
@@ -127,14 +40,14 @@ fn main() -> ExitCode
         Some(value) => value,
         None =>
         {
-            eprintln!("{}", TARGET_USAGE);
+            report_error(format_args!("{}", TARGET_USAGE));
             return ExitCode::FAILURE;
         }
     };
 
     if arguments.next().is_some()
     {
-        eprintln!("{}", TARGET_USAGE);
+        report_error(format_args!("{}", TARGET_USAGE));
         return ExitCode::FAILURE;
     }
 
@@ -145,7 +58,7 @@ fn main() -> ExitCode
             Ok(()) => ExitCode::SUCCESS,
             Err(error) =>
             {
-                eprintln!("failed to process file {:?}: {}", target, error);
+                report_error(format_args!("failed to process file {:?}: {}", target, error));
                 ExitCode::FAILURE
             }
         };
@@ -153,7 +66,7 @@ fn main() -> ExitCode
 
     if target_mode != "-p"
     {
-        eprintln!("{}", TARGET_USAGE);
+        report_error(format_args!("{}", TARGET_USAGE));
         return ExitCode::FAILURE;
     }
 
@@ -162,7 +75,7 @@ fn main() -> ExitCode
         Ok(value) => value,
         Err(_) =>
         {
-            eprintln!("invalid process id {:?}", target);
+            report_error(format_args!("invalid process id {:?}", target));
             return ExitCode::FAILURE;
         }
     };
@@ -172,7 +85,7 @@ fn main() -> ExitCode
         Ok(_) => ExitCode::SUCCESS,
         Err(error) =>
         {
-            eprintln!("failed to process target process {}: {}", pid, error);
+            report_error(format_args!("failed to process target process {}: {}", pid, error));
             ExitCode::FAILURE
         }
     }

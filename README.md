@@ -92,14 +92,14 @@ raw file.
                   |                                |
      collect from shared file bytes       validate PEB + mapped main image
                   |                                |
-       print summary + save JSON          snapshot once + run collectors
+              save JSON                   snapshot once + run collectors
                                                    |
                                           save versioned JSON
 ```
 
 ### Command dispatch
 
-`src/main.rs` owns the complete module declaration tree and the CLI. It accepts exactly
+`src/main.rs` parses CLI arguments and delegates to the two triage modes. It accepts exactly
 one mode/value pair. `-f` calls `file_ops::file_processing::process_file`; `-p` calls
 `process_ops::process_processing::process_target`. With no arguments, it passes
 `std::process::id()` to process mode, so Daydream analyzes its own running image. Invalid
@@ -118,11 +118,10 @@ Raw-file mode follows this sequence:
    It accepts AMD64 PE32+ executable images, rejects DLLs, validates section and entry
    point ranges, and caps the in-memory file at `0x10000000` bytes (256 MiB).
 2. `collect_file_triage` lends that one validated object to the section, import/IAT,
-   debug-directory, signature, and string collectors. Collectors do not reopen or execute
-   the target.
-3. `process_file` orchestrates collection and persistence without success-path console output.
-4. `save_file_triage` computes SHA-256 and Shannon entropy, creates the output layout,
-   and serializes each result as pretty JSON.
+   debug-directory, signature, and string collectors. It computes SHA-256 and Shannon
+   entropy from the same validated bytes and returns a `FileTriageCollection`.
+3. `save_file_triage` uses the collection to create the output layout and serialize
+   pretty JSON. Raw-file mode is quiet on success.
 
 The raw-file output root is content-addressed with the SHA-256 digest. Running the same
 scan again removes and recreates that exact output root before writing the new results.
@@ -137,17 +136,17 @@ Process mode follows a stricter identity and snapshot sequence:
 2. `validate_process_peb` cross-checks the process ID from the handle and native process
    information, locates and validates the PEB, reads `BeingDebugged` and the main-image
    base, validates the mapped x64 PE, and compares its base/size with the first Toolhelp
-   module entry.
+   module entry. [Live image validation](src/core/process_ops/validate_pe/process/data.rs)
 3. Daydream tries to validate and hash the executable path reported by Toolhelp for a
    stable output identity. Failure does not prevent mapped-image triage.
-4. `read_validated_image` creates one bounded, sparse-aware `ValidatedPeSnapshot`. Its PE
+4. [`read_validated_image`](src/core/process_ops/validate_pe/collection.rs) creates one bounded, sparse-aware `ValidatedPeSnapshot`. Its PE
    identity must still match the earlier validation. Loader-discarded ranges that cannot
    be read are retained as explicit unavailable ranges. The complete validation stages
    and invariants are documented in
-   [`validate_pe/README.md`](src/core/process_ops/procedures/foundation/validate_pe/README.md).
-5. `collect_validated_process_triage` passes the same validated process and snapshot
-   through PE-section collection, PDB parsing, imports/IAT xref tracing, and TEB
-   collection.
+   [`validate_pe/README.md`](src/core/process_ops/validate_pe/README.md).
+5. `collect_process_triage` shares the snapshot with the PE section, PDB, and
+   import/IAT collectors. It collects TEBs through the validated process handle and
+   returns all outcomes in one `ProcessTriageCollection`.
 6. `save_process_triage` writes process schema version 4 JSON. The progress display uses
    one updating stderr line; detailed evidence goes to the output files.
 
@@ -168,6 +167,11 @@ records that no validated backing-file digest was available. Raw-file roots alwa
 the hash of the exact file bytes analyzed.
 
 ### Fatal and partial failures
+
+Import scans cap descriptor and thunk visits, name processing, RVA mapping
+work, and cross-reference work. Raw-file reports retain recovered imports with
+a partial status when a limit is reached. Process reports identify the limit
+as a typed import error while other collectors continue.
 
 Failures before a trustworthy analysis base exists are fatal. Examples include failing
 to open a process, insufficient handle access, a process/PE identity mismatch, an invalid
@@ -226,7 +230,7 @@ Current process collectors include:
 - Sparse mapped-image reads with explicit unavailable-range tracking.
 - Standard PE imports and direct RIP-relative IAT call/jump references. The
   collection flow and supported encodings are documented in
-  [`imports/README.md`](src/core/process_ops/procedures/imports/README.md).
+  [`imports/README.md`](src/core/process_ops/imports/README.md).
 - CodeView PDB discovery for supported `RSDS` and `NB10` records.
 - Per-thread TEB collection with identity and PEB-pointer checks.
 - RVA, process address, section, and raw-file offset metadata where applicable.
@@ -246,10 +250,10 @@ Current file collectors include:
 - Section layout, content classification, memory traits, RVA, and file offsets.
 - Standard imports and supported direct or thunk-mediated IAT call/jump references.
   The complete raw-file flow is documented in
-  [`imports/README.md`](src/core/file_ops/procedures/imports/README.md).
+  [`imports/README.md`](src/core/file_ops/imports/README.md).
 - Debug-directory inspection and typed debug payload metadata. Payload formats,
   safety budgets, and result states are documented in
-  [`pdb/README.md`](src/core/file_ops/procedures/pdb/README.md).
+  [`pdb/README.md`](src/core/file_ops/pdb/README.md).
 - `RSDS`, `NB10`, POGO, VC feature, reproducible-build, checksum, miscellaneous, and
   embedded portable PDB-related records where supported.
 - ASCII, UTF-8, and UTF-16LE string extraction.
@@ -292,10 +296,10 @@ The dependency set is intentionally small:
 | `serde_json` | Construction and pretty serialization of analyst-facing JSON artifacts |
 | Rust standard library | CLI parsing, paths/files, collections, checked arithmetic, owned buffers, and RAII |
 
-The small native declarations in `core/internal/imports/imports.rs` link directly to
+The small native declarations in `core/internal/imports.rs` link directly to
 `ntdll` for `NtOpenThread`, `NtQueryObject`, `NtQueryInformationProcess`,
 `NtQueryInformationThread`, `NtReadVirtualMemory`, and `NtQueryVirtualMemory`.
-`core/internal/handles/handles.rs` opens process handles through `OpenProcess`, thread
+`core/internal/handles.rs` opens process handles through `OpenProcess`, thread
 handles through `NtOpenThread`, validates granted access, and delegates automatic closing
 to Rust's standard `OwnedHandle`.
 
@@ -428,7 +432,7 @@ again.
 The x64 signature catalog lives in:
 
 ```text
-src/core/data/patterns64/patterns64.rs
+src/core/file_ops/signatures/catalog.rs
 ```
 
 Patterns use `x64_signature!` and accept exact bytes plus one-byte wildcards. Contributors
@@ -447,53 +451,45 @@ available executable-section byte after a match, including overlapping occurrenc
 
 ## Extending and integrating
 
-There are three common ways to plug new behavior into the current codebase.
-
 ### Add a raw-file collector
 
-1. Put raw-file workflows under `src/core/file_ops/procedures/` and shared low-level
-   helpers under `src/core/file_ops/utils/`. Make collectors consume `&ValidatedPeFile`
-   and use the checked byte/RVA helpers in `supports.rs` before adding new offset arithmetic.
-2. Declare the module in the matching `core::file_ops` tree in `src/main.rs`.
-3. Add the collector result to `FileTriageCollection` and invoke it once in
-   `collect_file_triage`.
-4. Add its JSON builder and write call in `file_triage_saves.rs`. If it needs a new output
-   directory, extend `FileTriageLayout` and `prepare_file_triage_layout` in `configs.rs`.
-5. Use JSON as the integration surface; raw-file success output is not printed to the
-   console.
-6. Run the checks in [Build and test](#build-and-test).
-
-This path should never open, attach to, or execute the target.
+1. Place the collector under `src/core/file_ops/` and declare it in that
+   module's `mod.rs`. Accept a `&ValidatedPeFile` so every collector sees
+   the same bytes.
+2. Reuse `file_ops/pe/locations.rs` for PE offsets and `shared/bytes.rs` for
+   checked scalar reads.
+3. Extend `FileTriageCollection` and call the collector from
+   [`file_ops/data.rs`](src/core/file_ops/data.rs).
+4. Add the JSON representation in `file_ops/outputs/json.rs`. Extend its
+   `config.rs` when a new output directory is needed.
+5. Document the collector's inputs, result fields, and failure behavior in
+   its folder. Run the checks in [Build and test](#build-and-test).
 
 ### Add a process collector
 
-1. Put process-specific workflows under `src/core/process_ops/procedures/` and shared
-   helpers under `src/core/process_ops/utils/`. Prefer consuming `&ValidatedProcessPe`
-   and `&ValidatedPeSnapshot` so the target is not independently revalidated or reread.
-2. Declare the module in `src/main.rs`.
-3. Add a field to `ProcessTriageCollection` and call the collector from
-   `collect_validated_process_triage`. Keep expensive phases connected to the existing
-   progress callback.
-4. Preserve partial-read and unavailable-range information in a typed result instead of
-   flattening it into an empty collection.
-5. Add a JSON builder/write in `process_triage_saves.rs`; define stable directory and
-   file names in `process_ops/outputs/config.rs`.
-6. Increment `PROCESS_TRIAGE_SCHEMA_VERSION` when the change breaks the meaning or shape
-   expected by existing process-output consumers.
+1. Place the collector under `src/core/process_ops/` and declare it in that
+   module's `mod.rs`. Reuse `&ValidatedProcessPe` for identity and
+   `&ValidatedPeSnapshot` for mapped-image data.
+2. Extend `ProcessTriageCollection` and call the collector from
+   [`process_ops/data.rs`](src/core/process_ops/data.rs). Connect expensive
+   phases to the existing progress callback.
+3. Preserve unavailable ranges and collector-local failures in typed results.
+   Use `process_ops/memory/` for any additional target reads.
+4. Add the JSON representation in `process_ops/outputs/json.rs`. Define
+   names and version changes in its `config.rs`. Increment
+   `PROCESS_TRIAGE_SCHEMA_VERSION` for breaking schema changes.
+5. Document access requirements, data ownership, and snapshot limits in the
+   component's guide. Run the checks in [Build and test](#build-and-test).
 
-Process collectors should use only the access already requested unless a feature has a
-documented need for more. Expanding the process access mask changes the tool's security
-and compatibility profile and should be treated as an architectural change.
-
-PDB-content helpers belong under `procedures/debuginfo/`. The DBI source-path collector
-accepts an explicit local PDB path, preserves source-path order and duplicates, and does
-not automatically follow a PE-embedded path or perform network access.
+PDB-content helpers live in [`process_ops/debuginfo/`](src/core/process_ops/debuginfo/README.md).
+The separate DBI helper accepts an explicit local PDB path and preserves path
+order and repeated occurrences.
 
 ### Add a raw-file signature
 
 Catalog-only additions do not require another orchestrator:
 
-- Add a wildcard-aware signature to `patterns64.rs` and include it in
+- Add a wildcard-aware signature to `catalog.rs` and include it in
   `X64_FILE_SCAN_SIGNATURES` as described in
   [Raw-file signature catalog](#raw-file-signature-catalog).
 
@@ -520,81 +516,23 @@ fields and treat its current shape as unstable. Numeric locations are generally 
 with formatted hexadecimal strings for display, but automation should use the numeric
 field.
 
-Embedding Daydream as a Rust dependency would currently require a deliberate refactor:
-add a library target, move the inline module declarations out of `main.rs`, decide which
-types form a supported public API, and separate console/output policy from collection.
-Until that work is done, depending on internal module paths is not supported.
+Embedding Daydream as a Rust dependency would require a library target and a supported
+public API. The internal collector types can be reused within the current binary crate.
 
 ## Project layout
 
-```text
-src/
-├── main.rs                         CLI parsing and mode dispatch
-└── core/
-    ├── data/
-    │   └── patterns64/
-    │       └── patterns64.rs       wildcard-aware x64 signature catalog
-    ├── file_ops/
-    │   ├── file_processing.rs      raw-file orchestration and error propagation
-    │   ├── outputs/
-    │   │   ├── configs.rs          raw-file output layout
-    │   │   └── file_triage_saves.rs
-    │   ├── procedures/
-    │   │   ├── imports/
-    │   │   │   ├── README.md        raw-file import and IAT-xref pipeline
-    │   │   │   ├── mod.rs           raw-file import procedure interface
-    │   │   │   ├── collector.rs     import and IAT-xref orchestration
-    │   │   │   ├── parsing.rs       PE import-directory parsing
-    │   │   │   ├── types.rs         import and xref result types
-    │   │   │   └── xrefs.rs         direct IAT call and jump references
-    │   │   └── pdb/
-    │   │       ├── README.md        raw-file debug/PDB metadata pipeline
-    │   │       ├── mod.rs           raw-file PDB procedure interface
-    │   │       ├── collector.rs     debug-directory collection
-    │   │       ├── codeview.rs      RSDS and NB10 parsing
-    │   │       ├── payloads.rs      typed debug-payload parsers and limits
-    │   │       └── types.rs         raw-file debug-directory result types
-    │   └── utils/
-    │       ├── scanning.rs         executable-section signature scanning
-    │       ├── sections.rs         section metadata and traits
-    │       ├── strings.rs          raw-file string collection
-    │       ├── supports.rs         checked PE byte/RVA helpers
-    │       └── validate.rs         x64 raw-file validation
-    ├── process_ops/
-    │   ├── process_processing.rs   process orchestration and progress reporting
-    │   ├── outputs/
-    │   │   ├── config.rs           process dump layout and filenames
-    │   │   └── process_triage_saves.rs
-    │   ├── procedures/
-    │   │   ├── debuginfo/
-    │   │   │   ├── dbi.rs          explicit local-PDB DBI source paths
-    │   │   │   └── pdb.rs          process main-module PDB metadata
-    │   │   ├── foundation/
-    │   │   │   └── validate_pe/
-    │   │   │       ├── AGENTS.md    local maintenance and performance guidance
-    │   │   │       ├── readme.md    validation pipeline and invariants
-    │   │   │       ├── mod.rs       validation types and module interface
-    │   │   │       ├── locations.rs section metadata and RVA/file locations
-    │   │   │       ├── parsing.rs   mapped PE parsing and structural validation
-    │   │   │       ├── process.rs   remote image identity and mapping validation
-    │   │   │       └── snapshot.rs  bounded image copying and unavailable ranges
-    │   │   └── imports/
-    │   │       ├── AGENTS.md       local maintenance and performance guidance
-    │   │       ├── readme.md       import parsing and IAT-xref pipeline
-    │   │       ├── mod.rs          import types and module interface
-    │   │       ├── collector.rs    import collection and result grouping
-    │   │       ├── parsing.rs      descriptors, thunks, names, and ordinals
-    │   │       └── xrefs.rs        direct IAT call and jump references
-    │   └── utils/
-    │       ├── mem.rs              memory reads and region queries
-    │       ├── process.rs          process, PEB, and main-module validation
-    │       └── teb.rs              per-thread TEB collection
-    ├── internal/
-    │   ├── imports/imports.rs
-    │   └── handles/handles.rs      validated owned Win32 handle guard
-    └── global_utils/
-        └── fileutils.rs            SHA-256, entropy, and JSON writing
-```
+`src/main.rs` dispatches the CLI. [`core/mod.rs`](src/core/mod.rs) declares the
+four top-level modules. Each triage mode gathers a typed collection in
+`data.rs`, then passes it to its output module. Process components expose their
+entry points through `mod.rs` and keep their helpers and constants in the component.
+
+| Area | Collector or guide | Components |
+| --- | --- | --- |
+| [Raw-file triage](src/core/file_ops/README.md) | [`FileTriageCollection`](src/core/file_ops/data.rs) | [PE](src/core/file_ops/pe/README.md), [imports](src/core/file_ops/imports/README.md), [debug directory](src/core/file_ops/pdb/README.md), [signatures](src/core/file_ops/signatures/README.md), [strings](src/core/file_ops/strings/README.md), [JSON](src/core/file_ops/outputs/README.md) |
+| [Process triage](src/core/process_ops/README.md) | [`ProcessTriageCollection`](src/core/process_ops/data.rs) | [identity and PEB](src/core/process_ops/identity/README.md), [mapped PE](src/core/process_ops/validate_pe/README.md), [memory](src/core/process_ops/memory/README.md), [imports](src/core/process_ops/imports/README.md), [PDB and DBI](src/core/process_ops/debuginfo/README.md), [TEBs](src/core/process_ops/threads/README.md), [JSON](src/core/process_ops/outputs/README.md) |
+| [Mapped PE parsing](src/core/process_ops/validate_pe/parsing/README.md) | Bounded header collection and structural validation | [parser entry point](src/core/process_ops/validate_pe/parsing/mod.rs), [header collection](src/core/process_ops/validate_pe/parsing/collection.rs), [checked readers](src/core/process_ops/validate_pe/parsing/helpers.rs), [constants](src/core/process_ops/validate_pe/parsing/constants.rs) |
+| [Native calls and errors](src/core/internal/README.md) | Owned handles, typed `ntdll` bindings, and shared diagnostics | [`handles.rs`](src/core/internal/handles.rs), [`imports.rs`](src/core/internal/imports.rs), [`error_handles.rs`](src/core/internal/error_handles.rs) |
+| [Shared helpers](src/core/shared/README.md) | Checked byte reads, CodeView GUIDs, digests, and output utilities | [`bytes.rs`](src/core/shared/bytes.rs), [`codeview.rs`](src/core/shared/codeview.rs), [`digest.rs`](src/core/shared/digest.rs), [`output.rs`](src/core/shared/output.rs) |
 
 ## Accuracy and limitations
 
@@ -621,6 +559,8 @@ src/
 - Restrict process access to the rights required for query and memory inspection.
 - Prefer exact, contextual evidence over generic byte fragments.
 - Keep large scans bounded and report progress for expensive phases.
+- Use `// SAFETY NOTE - {reason}` for comments that explain `unsafe` blocks. Document caller
+  requirements for unsafe functions in their Rustdoc.
 - Assume Windows x64 directly; the project intentionally does not provide cross-platform
   fallback stubs.
 

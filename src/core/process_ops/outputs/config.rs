@@ -2,7 +2,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use crate::core::global_utils::fileutils::{get_validated_file_stem, validate_sha256_digest};
+use crate::core::shared::output::{get_validated_file_stem, validate_sha256_digest};
 
 /// Directory-name component separating the process name from its SHA-256 identity.
 pub const PROCESS_DUMP_MARKER: &str = "procdmp";
@@ -58,7 +58,10 @@ pub fn prepare_process_dump_layout(target_executable: &Path, sha256: &str) -> io
     let process_name = get_validated_file_stem(target_executable)?;
     validate_sha256_digest(sha256)?;
 
+    
+
     let root = std::env::current_dir()?.join(format!("{}_{}_{}", process_name, PROCESS_DUMP_MARKER, sha256));
+
     let pe = root.join(PE_DIRECTORY_NAME);
     let imports = root.join(IMPORTS_DIRECTORY_NAME);
     let peb = root.join(PEB_DIRECTORY_NAME);
