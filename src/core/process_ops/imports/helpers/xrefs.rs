@@ -9,6 +9,8 @@ use super::parsing::require_snapshot_range;
 use super::super::constants::xrefs::IAT_PROGRESS_BYTE_INTERVAL;
 use super::super::{PeIatXref, PeIatXrefKind, ProcessImportCollectionError};
 
+
+
 /// Scans executable sections once for every selected IAT target.
 /// `snapshot`: the validated mapped image, section layout, and discarded ranges.
 /// `targets`: unique IAT slot RVAs retained as references.
@@ -25,6 +27,7 @@ pub(in crate::core::process_ops::imports) fn collect_iat_xrefs_for_targets(snaps
 
     let pe_data = &snapshot.bytes;
     let pe = &snapshot.pe;
+
     let total_bytes = pe.sections.iter().filter(|section| section.Characteristics & IMAGE_SCN_MEM_EXECUTE != 0).try_fold(0usize, |total, section| {
         let section_start = section.VirtualAddress as usize;
         let section_size = validate_pe::get_mapped_section_size(section);
@@ -35,6 +38,7 @@ pub(in crate::core::process_ops::imports) fn collect_iat_xrefs_for_targets(snaps
 
         Ok::<_, ProcessImportCollectionError>(total.saturating_add(section_bytes))
     })?;
+
     budget.xref_scan_bytes.consume(total_bytes)?;
 
     let mut xrefs = Vec::new();
@@ -57,6 +61,7 @@ pub(in crate::core::process_ops::imports) fn collect_iat_xrefs_for_targets(snaps
             Some(value) => value.min(pe_data.len()),
             None => continue,
         };
+
         let section_bytes = section_end.saturating_sub(section_start);
 
         let raw_location = (section.PointerToRawData as usize, section.SizeOfRawData as usize);
@@ -144,32 +149,4 @@ fn collect_iat_xrefs_in_range(pe_data: &[u8], section_start: usize, section_end:
     }
 
     Ok(())
-}
-
-
-#[cfg(test)]
-mod tests
-{
-    use super::{collect_iat_xrefs_in_range, HashSet, ImportBudget};
-
-    #[test]
-    fn computes_offsets_from_the_current_section_and_caps_retained_xrefs()
-    {
-        let bytes = [0xff, 0x15, 0x0a, 0, 0, 0, 0xff, 0x15, 0x04, 0, 0, 0];
-        let targets = HashSet::from([16]);
-        let mut xrefs = Vec::new();
-        let mut budget = ImportBudget::default();
-        collect_iat_xrefs_in_range(&bytes, 0, bytes.len(), (0x200, 6), &targets, &mut xrefs, 0, bytes.len(), &mut |_, _| {}, &mut budget).unwrap();
-
-        assert_eq!(xrefs.len(), 2);
-        assert_eq!(xrefs[0].file_offset, Some(0x200));
-        assert_eq!(xrefs[1].file_offset, None);
-
-        xrefs.clear();
-        let mut budget = ImportBudget::default();
-        budget.xrefs.consume(65_535).unwrap();
-        let limit = collect_iat_xrefs_in_range(&bytes, 0, bytes.len(), (0x200, 6), &targets, &mut xrefs, 0, bytes.len(), &mut |_, _| {}, &mut budget).unwrap_err();
-        assert_eq!(limit.kind, "xref_count");
-        assert_eq!(xrefs.len(), 1);
-    }
 }

@@ -79,7 +79,7 @@ pub(crate) fn collect_process_triage(process_id: u32, progress: &mut impl FnMut(
 
     let backing_file_sha256 = match validate_target_file(&validated_process.image_path)
     {
-        Ok(file) => match get_data_sha256(&file.bytes)
+        Ok(bytes) => match get_data_sha256(&bytes)
         {
             Ok(value) => Some(value.into_boxed_str()),
             Err(error) =>

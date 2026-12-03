@@ -1,18 +1,15 @@
 use std::process::ExitCode;
-use std::path::Path;
 
 mod core;
 
 use crate::core::internal::error_handles::report_error;
-use crate::core::file_ops::file_processing::process_file;
 use crate::core::process_ops::process_processing::process_target;
 
-/// Describes the explicit raw-file and process target modes accepted by the CLI.
-const TARGET_USAGE: &str = "usage: daydream [-f <executable path> | -p <process id>]";
+/// Describes the optional process target accepted by the CLI.
+const TARGET_USAGE: &str = "usage: daydream [-p <process id>]";
 
 
-/// Program entry point. Defaults to analyzing this running process, or dispatches
-/// an explicit raw-file or process target when arguments are supplied.
+/// Program entry point. Analyzes this running process or the supplied PID.
 fn main() -> ExitCode
 {
     let mut arguments = std::env::args().skip(1);
@@ -45,26 +42,7 @@ fn main() -> ExitCode
         }
     };
 
-    if arguments.next().is_some()
-    {
-        report_error(format_args!("{}", TARGET_USAGE));
-        return ExitCode::FAILURE;
-    }
-
-    if target_mode == "-f"
-    {
-        return match process_file(Path::new(&target))
-        {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(error) =>
-            {
-                report_error(format_args!("failed to process file {:?}: {}", target, error));
-                ExitCode::FAILURE
-            }
-        };
-    }
-
-    if target_mode != "-p"
+    if target_mode != "-p" || arguments.next().is_some()
     {
         report_error(format_args!("{}", TARGET_USAGE));
         return ExitCode::FAILURE;

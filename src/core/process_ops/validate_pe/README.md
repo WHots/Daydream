@@ -5,9 +5,9 @@ module. It turns untrusted remote headers and memory-region metadata into a
 bounded `ValidatedPeSnapshot` that downstream collectors can share without
 reopening or repeatedly copying the image.
 
-The validator handles mapped-image bytes, where indexes are RVAs. It does not
-replace the raw-file validator in [the raw PE component](../../file_ops/pe/README.md), where indexes
-are file offsets.
+The validator handles mapped-image bytes, where indexes are RVAs. The
+[backing-file validator](../../file_ops/pe/README.md) uses file offsets and
+supplies the bytes for the process report hash.
 
 ## Module responsibilities
 

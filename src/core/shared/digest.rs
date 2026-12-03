@@ -5,30 +5,6 @@ use windows_sys::Win32::Security::Cryptography::{BCryptCloseAlgorithmProvider, B
 
 use crate::core::internal::error_handles::NtStatusError;
 
-/// Calculates Shannon entropy in bits per byte from the retained input bytes.
-/// `data`: the complete byte slice whose distribution is measured.
-///
-/// Returns zero for an empty slice or a single repeated byte.
-pub fn get_data_entropy(data: &[u8]) -> f64
-{
-    let mut frequencies = [0usize; 256];
-    for &byte in data
-    {
-        frequencies[usize::from(byte)] += 1;
-    }
-
-    let total = data.len() as f64;
-    let mut entropy = 0.0;
-    for count in frequencies.into_iter().filter(|&count| count != 0)
-    {
-        let probability = count as f64 / total;
-        entropy -= probability * probability.log2();
-    }
-
-    entropy
-}
-
-
 /// Computes the SHA-256 digest of an already retained byte buffer.
 /// `data`: the exact bytes whose identity should be preserved without reopening a path.
 ///
@@ -115,7 +91,7 @@ fn to_hex(bytes: &[u8]) -> String
 #[cfg(test)]
 mod tests
 {
-    use super::{get_data_entropy, get_data_sha256};
+    use super::get_data_sha256;
 
     #[test]
     fn sha256_includes_the_final_partial_chunk()
@@ -123,14 +99,5 @@ mod tests
         let bytes = vec![b'a'; 64 * 1024 + 1];
 
         assert_eq!(get_data_sha256(&bytes).unwrap(), "008ffc88d3c96a9f307524eb361e47c5222a887fc45fa0c1fb8d429c5c23b430");
-    }
-
-
-    #[test]
-    fn entropy_uses_the_complete_byte_distribution()
-    {
-        assert_eq!(get_data_entropy(&[]), 0.0);
-        assert_eq!(get_data_entropy(&[255, 255, 255]), 0.0);
-        assert_eq!(get_data_entropy(&[0, 255, 0, 255]), 1.0);
     }
 }

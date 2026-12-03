@@ -96,7 +96,7 @@ one invalid descriptor or name, or stops the affected thunk walk. The PE
 validator has already established structural image bounds, but it does not
 guarantee that every import string and thunk is semantically valid.
 
-The [shared limits](../../file_ops/imports/README.md#collection-limits) cap
+The [import budget](../../shared/mod.rs) caps
 descriptor visits, thunk visits, name work, section lookups, xref scan bytes,
 and xref hits. Exceeding a limit returns `LimitExceeded` with the resource and
 maximum. The process report marks imports as `incomplete`, and other collectors

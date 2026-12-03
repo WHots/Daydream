@@ -4,8 +4,8 @@ Use this parser for the loaded x64 PE image of a process. A complete image buffe
 is indexed by relative virtual address (RVA). Individual header readers take
 offsets relative to the slice they receive.
 
-For executable bytes read from disk, use the raw-file PE validator.
-[Raw-file PE documentation](../../../file_ops/pe/README.md)
+Process triage validates the on-disk executable separately when deriving the
+report hash. [Backing-file PE validation](../../../file_ops/pe/README.md)
 
 ## Choose the entry point
 

@@ -6,7 +6,7 @@ use std::path::Path;
 
 use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ;
 
-use crate::core::shared::bytes::{read_u16, read_u32, read_u64};
+use crate::core::shared::bytes::{read_u16, read_u32};
 
 const IMAGE_FILE_EXECUTABLE_IMAGE: u16 = 0x0002;
 const IMAGE_FILE_DLL: u16 = 0x2000;
@@ -18,37 +18,6 @@ const COFF_HEADER_SIZE: usize = 20;
 const OPTIONAL_HEADER64_MINIMUM_SIZE: usize = 112;
 const SECTION_HEADER_SIZE: usize = 40;
 const MAXIMUM_PE_FILE_SIZE: u64 = 0x1000_0000;
-
-/// Surface-level information about one section in a validated raw PE file.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct PeFileSection
-{
-    pub name: Box<str>,
-    pub virtual_address: usize,
-    pub virtual_size: usize,
-    pub raw_offset: usize,
-    pub raw_size: usize,
-    pub characteristics: u32,
-}
-
-
-/// Owns a validated raw x64 PE file and the metadata needed by later collectors.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct ValidatedPeFile
-{
-    pub bytes: Box<[u8]>,
-    pub machine: u16,
-    pub timestamp: u32,
-    pub characteristics: u16,
-    pub entry_point_rva: usize,
-    pub image_base: u64,
-    pub section_alignment: usize,
-    pub file_alignment: usize,
-    pub size_of_image: usize,
-    pub size_of_headers: usize,
-    pub sections: Box<[PeFileSection]>,
-}
-
 
 /// Explains why a target file could not be accepted as a raw x64 PE executable.
 #[derive(Debug)]
@@ -91,13 +60,11 @@ pub enum FileValidationError
 }
 
 
-/// Reads a target file once, validates its x64 PE structure, and returns its bytes
-/// with the surface-level metadata required by later raw-file collectors.
+/// Reads a target file once and validates its x64 PE structure.
 /// `path`: the executable file to validate without loading or executing it.
 ///
-/// Returns `Ok(ValidatedPeFile)` when the file is safe to continue parsing, or a
-/// `FileValidationError` describing the first structural validation failure.
-pub fn validate_target_file(path: &Path) -> Result<ValidatedPeFile, FileValidationError>
+/// Returns the complete file bytes for hashing, or the first validation failure.
+pub(crate) fn validate_target_file(path: &Path) -> Result<Box<[u8]>, FileValidationError>
 {
     let mut file = OpenOptions::new().read(true).share_mode(FILE_SHARE_READ).open(path).map_err(FileValidationError::FileAccess)?;
     let metadata = file.metadata().map_err(FileValidationError::FileAccess)?;
@@ -162,7 +129,6 @@ pub fn validate_target_file(path: &Path) -> Result<ValidatedPeFile, FileValidati
         return Err(FileValidationError::MissingSections);
     }
 
-    let timestamp = read_u32(&bytes, coff_header_offset + 4).ok_or(FileValidationError::InvalidNtHeaderOffset)?;
     let optional_header_size = read_u16(&bytes, coff_header_offset + 16).ok_or(FileValidationError::InvalidNtHeaderOffset)? as usize;
     let characteristics = read_u16(&bytes, coff_header_offset + 18).ok_or(FileValidationError::InvalidNtHeaderOffset)?;
 
@@ -196,7 +162,6 @@ pub fn validate_target_file(path: &Path) -> Result<ValidatedPeFile, FileValidati
     }
 
     let entry_point_rva = read_u32(&bytes, optional_header_offset + 16).ok_or(FileValidationError::InvalidOptionalHeader)? as usize;
-    let image_base = read_u64(&bytes, optional_header_offset + 24).ok_or(FileValidationError::InvalidOptionalHeader)?;
     let section_alignment = read_u32(&bytes, optional_header_offset + 32).ok_or(FileValidationError::InvalidOptionalHeader)? as usize;
     let file_alignment = read_u32(&bytes, optional_header_offset + 36).ok_or(FileValidationError::InvalidOptionalHeader)? as usize;
     let size_of_image = read_u32(&bytes, optional_header_offset + 56).ok_or(FileValidationError::InvalidOptionalHeader)? as usize;
@@ -233,18 +198,13 @@ pub fn validate_target_file(path: &Path) -> Result<ValidatedPeFile, FileValidati
         return Err(FileValidationError::InvalidHeaderSize);
     }
 
-    let mut sections = Vec::with_capacity(number_of_sections);
-
     for section_index in 0..number_of_sections
     {
         let section_offset = optional_header_end + section_index * SECTION_HEADER_SIZE;
-        let name_bytes = bytes.get(section_offset..section_offset + 8).ok_or(FileValidationError::InvalidSectionTable)?;
-        let name = String::from_utf8_lossy(name_bytes).trim_end_matches('\0').to_string().into_boxed_str();
         let virtual_size = read_u32(&bytes, section_offset + 8).ok_or(FileValidationError::InvalidSectionTable)? as usize;
         let virtual_address = read_u32(&bytes, section_offset + 12).ok_or(FileValidationError::InvalidSectionTable)? as usize;
         let raw_size = read_u32(&bytes, section_offset + 16).ok_or(FileValidationError::InvalidSectionTable)? as usize;
         let raw_offset = read_u32(&bytes, section_offset + 20).ok_or(FileValidationError::InvalidSectionTable)? as usize;
-        let section_characteristics = read_u32(&bytes, section_offset + 36).ok_or(FileValidationError::InvalidSectionTable)?;
 
         if raw_size != 0
         {
@@ -271,30 +231,9 @@ pub fn validate_target_file(path: &Path) -> Result<ValidatedPeFile, FileValidati
                 section_index,
             });
         }
-
-        sections.push(PeFileSection {
-            name,
-            virtual_address,
-            virtual_size,
-            raw_offset,
-            raw_size,
-            characteristics: section_characteristics,
-        });
     }
 
-    Ok(ValidatedPeFile {
-        bytes: bytes.into_boxed_slice(),
-        machine,
-        timestamp,
-        characteristics,
-        entry_point_rva,
-        image_base,
-        section_alignment,
-        file_alignment,
-        size_of_image,
-        size_of_headers,
-        sections: sections.into_boxed_slice(),
-    })
+    Ok(bytes.into_boxed_slice())
 }
 
 impl fmt::Display for FileValidationError

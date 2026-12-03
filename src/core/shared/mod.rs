@@ -40,7 +40,7 @@ impl ImportAllowance
 }
 
 
-/// Independent work and output allowances shared by both import modes.
+/// Independent work and output allowances for import collection.
 pub(crate) struct ImportBudget
 {
     pub(crate) descriptors: ImportAllowance,
